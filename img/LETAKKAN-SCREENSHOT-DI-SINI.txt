@@ -1,0 +1,5 @@
+Letakkan tiga screenshot landing page di folder ini:
+- screenshot-1.png (dasbor)
+- screenshot-2.png (transaksi)
+- screenshot-3.png (data master)
+Ukuran disarankan 1280x800.
