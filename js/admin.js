@@ -35,10 +35,29 @@ const MIGRASI_TEMPLATE = {
 };
 
 let chartRef = null;
+let chartKategori = null;
+const pustaka = {};
+const URL_XLSX = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+const URL_JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+const URL_AUTOTABLE = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js';
+
+/** Muat pustaka hanya saat dibutuhkan, agar halaman lain tetap ringan. */
+function muatScript(url) {
+  if (!pustaka[url]) {
+    pustaka[url] = new Promise((res, rej) => {
+      const el = document.createElement('script');
+      el.src = url;
+      el.onload = res;
+      el.onerror = () => { delete pustaka[url]; el.remove(); rej(new Error('Gagal memuat pustaka. Periksa koneksi internet.')); };
+      document.head.appendChild(el);
+    });
+  }
+  return pustaka[url];
+}
 let masterData = {};
 
 /** Grafik batang masuk vs keluar (Chart.js dari CDN, dengan fallback bila gagal dimuat) */
-function gambarGrafik(el, seri) {
+function gambarGrafik(el, seri, tipe = 'bar') {
   if (!el) return;
   if (typeof Chart === 'undefined') {
     el.insertAdjacentHTML('afterend', '<p class="muted small">Grafik butuh koneksi internet untuk memuat Chart.js.</p>');
@@ -47,12 +66,12 @@ function gambarGrafik(el, seri) {
   }
   if (chartRef) chartRef.destroy();
   chartRef = new Chart(el, {
-    type: 'bar',
+    type: tipe,
     data: {
       labels: seri.map(s => s.label),
       datasets: [
-        { label: 'Barang masuk', data: seri.map(s => s.masuk), backgroundColor: '#186A2E', borderRadius: 6 },
-        { label: 'Barang keluar', data: seri.map(s => s.keluar), backgroundColor: '#0B1A2B', borderRadius: 6 }
+        { label: 'Barang masuk', data: seri.map(s => s.masuk), backgroundColor: '#186A2E', borderColor: '#186A2E', borderRadius: 6, tension: 0.3, pointRadius: 4 },
+        { label: 'Barang keluar', data: seri.map(s => s.keluar), backgroundColor: warnaKeluar(), borderColor: warnaKeluar(), borderRadius: 6, tension: 0.3, pointRadius: 4 }
       ]
     },
     options: {
@@ -60,6 +79,41 @@ function gambarGrafik(el, seri) {
       maintainAspectRatio: false,
       animation: reduceMotion() ? false : { duration: 220 },
       plugins: { legend: { position: 'bottom' } }
+    }
+  });
+}
+
+function warnaKeluar() {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? '#7C9CCB' : '#0B1A2B';
+}
+
+function gambarDonat(el, kategori) {
+  if (chartKategori) { chartKategori.destroy(); chartKategori = null; }
+  if (!el || typeof Chart === 'undefined' || !kategori.length) return;
+  const total = kategori.reduce((s, k) => s + k.nilai, 0);
+  const data = kategori.slice(0, 7);
+  const sisa = kategori.slice(7).reduce((s, k) => s + k.nilai, 0);
+  if (sisa > 0) data.push({ nama: 'Kategori lainnya', nilai: sisa });
+  const persen = v => (v / total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%';
+
+  chartKategori = new Chart(el, {
+    type: 'doughnut',
+    data: {
+      labels: data.map(k => k.nama + ' (' + persen(k.nilai) + ')'),
+      datasets: [{
+        data: data.map(k => k.nilai),
+        backgroundColor: ['#186A2E', '#2E5B8A', '#B45309', '#6EBC76', '#7C3AED', '#BA1A1A', '#0F766E', '#94A3B8']
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '62%',
+      animation: reduceMotion() ? false : { duration: 220 },
+      plugins: {
+        legend: { position: 'bottom' },
+        tooltip: { callbacks: { label: c => ' ' + rupiah(c.raw) + ' · ' + persen(c.raw) } }
+      }
     }
   });
 }
@@ -72,10 +126,11 @@ async function viewDashboard(seq) {
   const tampil = (d, sementara) => {
     if (seq !== navSeq) return;
     tulis(seq, dashboardHTML(d, sementara));
-    gambarGrafik($('#grafik'), d.seri);
+    gambarGrafik($('#grafik'), d.seri, 'line');
+    gambarDonat($('#donat'), d.kategori || []);
   };
   try {
-    await muatCepat('dashboard', () => panggilPost('dashboard'), tampil);
+    await muatCepat('dashboard_v2', () => panggilPost('dashboard'), tampil);
   } catch (err) {
     tulis(seq, errorBox(err));
   }
@@ -89,29 +144,40 @@ function dashboardHTML(d, sementara) {
           ${chip(statusStok(b))}</li>`).join('')}</ul>`
     : '<p class="muted">Semua stok aman.</p>';
 
+  const lama = d.totalAset === undefined;
+  const uang = n => (lama ? '–' : rupiah(n));
+
   return `
   <div class="page-head">
     <div><h1>Dasbor administrasi gudang</h1>
-    <p class="muted">Ringkasan stok, grafik arus barang, dan daftar stok yang perlu dipesan ulang.</p></div>
+    <p class="muted">Ringkasan nilai aset, arus barang, dan daftar stok yang perlu dipesan ulang.</p></div>
   </div>
-  <div class="stats">
-    ${statCard('Jumlah jenis barang', angka(d.jenisBarang))}
+  ${lama ? '<div class="notice">Backend belum diperbarui. Ganti Kode.gs lalu deploy versi baru agar nilai aset tampil.</div>' : ''}
+  <div class="stats stats-uang">
+    ${statCard('Jumlah total aset', uang(d.totalAset))}
     ${statCard('Stok menipis / habis', angka(d.jumlahMenipis), 'danger')}
-    ${statCard('Barang masuk bulan ini', angka(d.masukBulanIni), 'ok')}
-    ${statCard('Barang keluar bulan ini', angka(d.keluarBulanIni))}
+    ${statCard('Nilai aset masuk bulan ini', uang(d.nilaiMasuk), 'ok')}
+    ${statCard('Nilai aset keluar bulan ini', uang(d.nilaiKeluar))}
   </div>
   <div class="grid-2">
     <section class="card">
       <h2>Grafik barang masuk &amp; keluar</h2>
-      <p class="muted small">6 bulan terakhir</p>
-      <div class="chart-box"><canvas id="grafik" role="img" aria-label="Grafik barang masuk dan keluar 6 bulan terakhir"></canvas></div>
+      <p class="muted small">Jumlah unit, 6 bulan terakhir</p>
+      <div class="chart-box"><canvas id="grafik" role="img" aria-label="Grafik garis barang masuk dan keluar 6 bulan terakhir"></canvas></div>
     </section>
     <section class="card">
-      <div class="row between"><h2>Daftar stok menipis</h2><a href="#/admin/transaksi/masuk">Catat masuk →</a></div>
-      ${daftar}
-      <p class="muted small">Notifikasi email dikirim maksimal 1x sehari.</p>
+      <h2>Nilai aset per kategori</h2>
+      <p class="muted small">Persentase dari total nilai aset</p>
+      ${(d.kategori || []).length
+        ? '<div class="chart-box"><canvas id="donat" role="img" aria-label="Diagram donat persentase nilai aset per kategori"></canvas></div>'
+        : '<p class="muted">Belum ada nilai aset. Isi stok dan harga satuan di Data Master.</p>'}
     </section>
   </div>
+  <section class="card">
+    <div class="row between"><h2>Daftar stok menipis</h2><a href="#/admin/transaksi/masuk">Catat masuk →</a></div>
+    ${daftar}
+    <p class="muted small">Notifikasi email dikirim maksimal 1x sehari.</p>
+  </section>
   ${sementara ? '<p class="muted small">Menampilkan data terakhir, sedang diperbarui…</p>' : ''}`;
 }
 
@@ -155,6 +221,7 @@ function masterShell(entitas) {
     <nav class="tabs" aria-label="Jenis data">${tabs}</nav>
     <label class="search"><span class="sr-only">Cari data</span>
       <input id="cari" type="search" placeholder="Cari nama, kode SKU, atau kontak…"></label>
+    ${entitas === 'barang' ? '<label>Kategori<select id="f-kategori"><option value="">Semua kategori</option></select></label>' : ''}
   </div>
   <p class="muted small" id="jumlah-master"></p>
   <div class="table-wrap"><table>
@@ -168,10 +235,23 @@ function redrawMaster(seq, entitas) {
   const tb = $('#tbody');
   if (!tb) return;
   const q = ($('#cari')?.value || '').toLowerCase().trim();
+  const kat = isiOpsiKategori(entitas);
   const rows = (masterData[entitas] || []).filter(r =>
-    !q || `${r.nama} ${r.kode_sku || ''} ${r.kontak || ''}`.toLowerCase().includes(q));
+    (!kat || String(r.kategori || '').trim() === kat) &&
+    (!q || `${r.nama} ${r.kode_sku || ''} ${r.kontak || ''}`.toLowerCase().includes(q)));
   tb.innerHTML = masterBaris(entitas, rows);
   $('#jumlah-master').textContent = rows.length + ' data';
+}
+
+/** Segarkan pilihan kategori sesuai data, lalu kembalikan pilihan aktif. */
+function isiOpsiKategori(entitas) {
+  const sel = $('#f-kategori');
+  if (!sel) return '';
+  const aktif = sel.value;
+  const daftar = [...new Set((masterData[entitas] || []).map(r => String(r.kategori || '').trim()).filter(Boolean))].sort();
+  sel.innerHTML = '<option value="">Semua kategori</option>' + daftar.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
+  sel.value = daftar.includes(aktif) ? aktif : '';
+  return sel.value;
 }
 
 function masterBaris(entitas, rows) {
@@ -189,6 +269,7 @@ function masterBaris(entitas, rows) {
 
 function bindMaster(seq, entitas) {
   $('#cari').addEventListener('input', () => redrawMaster(seq, entitas));
+  $('#f-kategori')?.addEventListener('change', () => redrawMaster(seq, entitas));
   $('#btn-tambah').addEventListener('click', () => openFormMaster(seq, entitas, null));
   $('#tbody').addEventListener('click', e => {
     const u = e.target.closest('[data-ubah]');
@@ -339,7 +420,7 @@ function transaksiHTML(jenis, cache) {
     <section class="card">
       <h2>Riwayat transaksi terbaru</h2>
       <div class="table-wrap"><table>
-        <thead><tr><th>Tanggal</th><th>Barang</th><th class="num">Jumlah</th><th>${partnerLabel}</th><th>Berkas</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Barang</th><th class="num">Jumlah</th><th>${partnerLabel}</th><th>Berkas</th><th>Aksi</th></tr></thead>
         <tbody id="recent"></tbody>
       </table></div>
     </section>
@@ -350,15 +431,19 @@ function renderRecent(cache, jenis) {
   const tb = $('#recent');
   if (!tb) return;
   const partnerKey = jenis === 'masuk' ? 'supplier_id' : 'pelanggan_id';
-  const rows = cache.trx.slice(0, 20);
+  // Terbaru di atas (baris yang sedang disimpan dianggap paling baru)
+  const urut = r => (String(r.id).startsWith('tmp-') ? '9999' : String(r.dibuat || r.tanggal).replace('T', ' '));
+  const rows = cache.trx.slice().sort((a, b) => urut(b).localeCompare(urut(a))).slice(0, 20);
   tb.innerHTML = rows.length ? rows.map(r => {
     const pihak = cache.partner.find(p => p.id === r[partnerKey]);
     const berkas = r.link_berkas ? `<a href="${esc(r.link_berkas)}" target="_blank" rel="noopener">Lihat</a>` : '–';
     return `<tr${String(r.id).startsWith('tmp-') ? ' class="pending"' : ''}>
       <td>${esc(String(r.tanggal).slice(0, 10))}</td><td>${esc(r.nama_barang)}</td>
       <td class="num">${jenis === 'masuk' ? '+' : '−'}${angka(r.jumlah)}</td>
-      <td>${esc(pihak ? pihak.nama : '–')}</td><td>${berkas}</td></tr>`;
-  }).join('') : '<tr><td colspan="5" class="empty">Belum ada transaksi.</td></tr>';
+      <td>${esc(pihak ? pihak.nama : '–')}</td><td>${berkas}</td>
+      <td class="aksi">${String(r.id).startsWith('tmp-') ? '–' : `<button type="button" class="link" data-trx-ubah="${esc(r.id)}">Ubah</button>
+        <button type="button" class="link danger" data-trx-hapus="${esc(r.id)}">Hapus</button>`}</td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="empty">Belum ada transaksi.</td></tr>';
 
   const sel = $('#t-barang');
   if (sel) {
@@ -382,6 +467,12 @@ function bindTransaksi(seq, jenis, cache) {
   const partnerKey = jenis === 'masuk' ? 'supplier_id' : 'pelanggan_id';
   const sel = $('#t-barang');
   sel.addEventListener('change', () => updateInfoBarang(cache));
+  $('#recent').addEventListener('click', e => {
+    const u = e.target.closest('[data-trx-ubah]');
+    const h = e.target.closest('[data-trx-hapus]');
+    if (u) openFormTrx(seq, jenis, cache, u.dataset.trxUbah);
+    if (h) hapusTrx(seq, jenis, cache, h.dataset.trxHapus);
+  });
   updateInfoBarang(cache);
 
   // Scanner barcode USB mengetik kode lalu Enter
@@ -449,6 +540,61 @@ function bindTransaksi(seq, jenis, cache) {
       renderRecent(cache, jenis);
     }
   });
+}
+
+/** Samakan stok lokal dengan hasil server, lalu gambar ulang riwayat. */
+function terapkanKoreksi(seq, jenis, cache, hasil) {
+  const b = cache.barang.find(x => x.id === hasil.barangId);
+  if (b && hasil.stokBaru !== null) b.stok = hasil.stokBaru;
+  simpanCache('master_barang', cache.barang);
+  simpanCache('trx_' + jenis, cache.trx);
+  if (seq === navSeq) renderRecent(cache, jenis);
+}
+
+function openFormTrx(seq, jenis, cache, id) {
+  const trx = cache.trx.find(x => x.id === id);
+  if (!trx) return;
+  const kolom = jenis === 'masuk' ? 'supplier_id' : 'pelanggan_id';
+  bukaDialog('Ubah barang ' + jenis, `
+    <p class="muted">${esc(trx.nama_barang)}. Untuk mengganti barang, hapus transaksi ini lalu catat ulang.</p>
+    <div class="form-grid">
+      <label>Jumlah<input name="jumlah" type="number" min="1" step="1" value="${esc(trx.jumlah)}"></label>
+      <label>Tanggal<input name="tanggal" type="date" value="${esc(String(trx.tanggal).slice(0, 10))}"></label>
+      <label class="wide">${jenis === 'masuk' ? 'Supplier' : 'Pelanggan'}<select name="partner_id"><option value="">— tidak dipilih —</option>
+        ${cache.partner.map(p => `<option value="${esc(p.id)}" ${p.id === trx[kolom] ? 'selected' : ''}>${esc(p.nama)}</option>`).join('')}</select></label>
+    </div>`,
+    async (form, btn, el) => {
+      const d = Object.fromEntries(new FormData(form).entries());
+      d.jumlah = Math.floor(Number(d.jumlah));
+      if (!(d.jumlah > 0) || !d.tanggal) { $('[data-err]', form).textContent = 'Isi jumlah minimal 1 dan tanggal.'; return; }
+      btn.disabled = true;
+      try {
+        const hasil = await panggilPost('ubahTransaksi', { jenis: jenis, id: id, record: d });
+        cache.trx = cache.trx.map(x => (x.id === id ? { ...x, jumlah: d.jumlah, tanggal: d.tanggal, [kolom]: d.partner_id } : x));
+        el.close();
+        terapkanKoreksi(seq, jenis, cache, hasil);
+        toast('Transaksi diperbarui. Stok disesuaikan.');
+      } catch (err) {
+        $('[data-err]', form).textContent = err.message;
+        btn.disabled = false;
+      }
+    });
+}
+
+async function hapusTrx(seq, jenis, cache, id) {
+  const trx = cache.trx.find(x => x.id === id);
+  if (!trx || !confirm(`Hapus transaksi ${trx.nama_barang} (${trx.jumlah})? Stok akan disesuaikan.`)) return;
+  const tombol = $$('[data-trx-hapus]').find(x => x.dataset.trxHapus === id);
+  if (tombol) tombol.disabled = true;
+  try {
+    const hasil = await panggilPost('hapusTransaksi', { jenis: jenis, id: id });
+    cache.trx = cache.trx.filter(x => x.id !== id);
+    terapkanKoreksi(seq, jenis, cache, hasil);
+    toast('Transaksi dihapus. Stok disesuaikan.');
+  } catch (err) {
+    if (tombol) tombol.disabled = false;
+    toast(err.message, 'error');
+  }
 }
 
 // ============================================
@@ -750,9 +896,12 @@ async function viewMigrasi(seq) {
       <h2>1. Siapkan file</h2>
       <label>Jenis data
         <select id="m-entitas">${Object.keys(MIGRASI_TEMPLATE).map(k => `<option value="${k}">${UI_ENTITAS[k].label}</option>`).join('')}</select></label>
-      <a class="btn btn-outline btn-block" id="m-template" download="template-gudangku.csv" href="#">Unduh template CSV</a>
-      <p class="muted small">Simpan Excel sebagai CSV (UTF-8). Baris pertama harus berisi judul kolom. Pemisah ; atau , keduanya didukung.</p>
-      <label>Pilih file CSV <input id="m-file" type="file" accept=".csv,text/csv"></label>
+      <div class="row gap">
+        <a class="btn btn-outline" id="m-template" download="template-gudangku.csv" href="#">Template CSV</a>
+        <button class="btn btn-outline" id="m-template-xlsx" type="button">Template Excel</button>
+      </div>
+      <p class="muted small">File Excel (.xlsx) bisa langsung diunggah. Data dibaca dari sheet pertama, dan baris pertama harus berisi judul kolom.</p>
+      <label>Pilih file CSV atau Excel <input id="m-file" type="file" accept=".csv,.xlsx,.xls,text/csv"></label>
       <label>Atau tempel isi CSV di sini<textarea id="m-csv" rows="6" class="mono" placeholder="nama;kode_sku;stok&#10;Semen 50kg;SMN-50;120"></textarea></label>
     </section>
     <section class="card stack">
@@ -793,11 +942,20 @@ function bindMigrasi(seq) {
   setTemplate();
   $('#m-entitas').addEventListener('change', setTemplate);
 
+  $('#m-template-xlsx').addEventListener('click', async () => {
+    try { await unduhTemplateExcel($('#m-entitas').value); }
+    catch (err) { toast(err.message, 'error'); }
+  });
+
   $('#m-file').addEventListener('change', async e => {
     const f = e.target.files[0];
     if (!f) return;
-    $('#m-csv').value = await f.text();
-    migrasiCsv = f.name;
+    $('#m-jalankan').disabled = true;
+    $('#m-csv').value = '';
+    try {
+      $('#m-csv').value = /\.xlsx?$/i.test(f.name) ? await excelKeCsv(f) : await f.text();
+      migrasiCsv = f.name;
+    } catch (err) { toast(err.message || 'File tidak bisa dibaca.', 'error'); }
   });
 
   $('#m-pratinjau').addEventListener('click', async () => {
@@ -835,6 +993,47 @@ function bindMigrasi(seq) {
   });
 }
 
+async function unduhTemplateExcel(entitas) {
+  await muatScript(URL_XLSX);
+  const kolom = MIGRASI_TEMPLATE[entitas].split(',');
+  const wb = XLSX.utils.book_new();
+  const data = XLSX.utils.aoa_to_sheet([kolom]);
+  data['!cols'] = kolom.map(k => ({ wch: k === 'nama' || k === 'alamat' ? 32 : 16 }));
+  XLSX.utils.book_append_sheet(wb, data, 'Data');
+  const contoh = entitas === 'barang'
+    ? ['SMN-50', 'Semen Portland 50kg', 'Material Bangunan', 'Sak', 120, 30, 68000]
+    : ['PT Contoh Sejahtera', '081234567890', 'Jl. Contoh No. 1'];
+  const petunjuk = XLSX.utils.aoa_to_sheet([
+    ['Isi data di sheet "Data". Jangan ubah judul kolom.'],
+    [entitas === 'barang' ? 'Kolom wajib: kode_sku dan nama. Angka ditulis tanpa "Rp".' : 'Kolom wajib: nama. Format kolom kontak sebagai Teks agar angka 0 di depan tidak hilang.'],
+    [],
+    ['Contoh pengisian:'],
+    kolom,
+    contoh
+  ]);
+  petunjuk['!cols'] = kolom.map(() => ({ wch: 22 }));
+  XLSX.utils.book_append_sheet(wb, petunjuk, 'Petunjuk');
+  XLSX.writeFile(wb, 'template-' + entitas + '.xlsx');
+}
+
+/** Ubah sheet pertama Excel menjadi teks CSV berpemisah ; yang dipahami backend. */
+async function excelKeCsv(file) {
+  await muatScript(URL_XLSX);
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+  if (!rows.length) throw new Error('Sheet pertama kosong.');
+  const judul = rows[0].map(x => String(x).toLowerCase());
+  return rows.map((r, i) => r.map((v, c) => {
+    let t = String(v);
+    if (i > 0 && typeof v === 'number') {
+      t = t.replace('.', ',');
+      // Excel membuang angka 0 di depan nomor HP
+      if (/kontak|hp|telepon|whatsapp|wa/.test(judul[c] || '') && t.startsWith('8')) t = '0' + t;
+    }
+    return '"' + t.replace(/"/g, '""') + '"';
+  }).join(';')).join('\n');
+}
+
 function pratinjauHTML(r) {
   const errs = r.errors.length
     ? `<details><summary>${r.errors.length} baris bermasalah${r.gagal > r.errors.length ? ' (50 pertama)' : ''}</summary>
@@ -864,7 +1063,8 @@ async function viewLaporan(seq) {
     <div><h1>Laporan persediaan</h1><p class="muted">Rekap barang masuk dan keluar per bulan, beserta stok saat ini.</p></div>
     <div class="row gap">
       <label>Bulan <input id="l-bulan" type="month" value="${hariIni().slice(0, 7)}"></label>
-      <button class="btn btn-outline" id="l-csv">Unduh CSV</button>
+      <button class="btn btn-outline" id="l-pdf" type="button">Unduh PDF</button>
+      <button class="btn btn-primary" id="l-excel" type="button">Unduh Excel</button>
     </div>
   </div>
   <div class="table-wrap"><table>
@@ -880,7 +1080,8 @@ async function viewLaporan(seq) {
     if (seq !== navSeq) return;
     laporanData = { barang, masuk, keluar };
     $('#l-bulan').addEventListener('change', () => redrawLaporan());
-    $('#l-csv').addEventListener('click', eksporLaporan);
+    $('#l-pdf').addEventListener('click', () => eksporLaporan('pdf'));
+    $('#l-excel').addEventListener('click', () => eksporLaporan('excel'));
     redrawLaporan();
   } catch (err) {
     $('#l-tbody').innerHTML = `<tr><td colspan="7" class="error">${esc(err.message)}</td></tr>`;
@@ -908,15 +1109,31 @@ function redrawLaporan() {
     : '<tr><td colspan="7" class="empty">Belum ada data barang.</td></tr>';
 }
 
-function eksporLaporan() {
-  const rows = laporanRows();
-  const baris = [['Kode SKU', 'Nama', 'Kategori', 'Masuk', 'Keluar', 'Stok saat ini', 'Status']]
-    .concat(rows.map(r => [r.kode, r.nama, r.kategori, r.masuk, r.keluar, r.stok, r.status]));
-  const csv = '\uFEFF' + baris.map(x => x.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';')).join('\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = 'laporan-persediaan-' + $('#l-bulan').value + '.csv';
-  a.click();
+async function eksporLaporan(format) {
+  const bulan = $('#l-bulan').value;
+  const judul = ['Kode SKU', 'Nama barang', 'Kategori', 'Masuk', 'Keluar', 'Stok saat ini', 'Satuan', 'Status'];
+  const isi = laporanRows().map(r => [r.kode, r.nama, r.kategori, r.masuk, r.keluar, r.stok, r.satuan, r.status]);
+  const namaFile = 'laporan-persediaan-' + bulan;
+  try {
+    if (format === 'excel') {
+      await muatScript(URL_XLSX);
+      const ws = XLSX.utils.aoa_to_sheet([judul, ...isi]);
+      ws['!cols'] = [14, 34, 20, 10, 10, 14, 10, 14].map(w => ({ wch: w }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Laporan ' + bulan);
+      XLSX.writeFile(wb, namaFile + '.xlsx');
+    } else {
+      await muatScript(URL_JSPDF);
+      await muatScript(URL_AUTOTABLE);
+      const doc = new window.jspdf.jsPDF({ orientation: 'landscape' });
+      doc.setFontSize(15);
+      doc.text('GudangKu - Laporan Persediaan', 14, 15);
+      doc.setFontSize(10);
+      doc.text('Periode: ' + bulan + '   |   Dicetak: ' + hariIni(), 14, 22);
+      doc.autoTable({ head: [judul], body: isi, startY: 27, styles: { fontSize: 9 }, headStyles: { fillColor: [11, 26, 43] } });
+      doc.save(namaFile + '.pdf');
+    }
+  } catch (err) { toast(err.message, 'error'); }
 }
 
 // ============================================
