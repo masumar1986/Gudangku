@@ -102,18 +102,22 @@ function fileKeBase64(file) {
 // ============================================
 
 const publikRute = { '': () => viewLanding, demo: () => viewDemo, login: () => viewLogin };
-const adminRute = {
-  dashboard: viewDashboard, master: viewMaster, transaksi: viewTransaksi, kontak: viewKontak,
-  crm: viewCRM, migrasi: viewMigrasi, laporan: viewLaporan, pengaturan: viewPengaturan
-};
+// Dicari saat navigasi (bukan saat file dimuat), sehingga urutan script tidak berpengaruh
+function ambilAdminRute(nama) {
+  const m = {
+    dashboard: viewDashboard, master: viewMaster, transaksi: viewTransaksi, kontak: viewKontak,
+    crm: viewCRM, migrasi: viewMigrasi, laporan: viewLaporan, pengaturan: viewPengaturan
+  };
+  return m[nama];
+}
 
 function navigasi() {
   const seq = ++navSeq;
   const [a = '', b = 'dashboard', c = ''] = location.hash.replace(/^#\/?/, '').split('/');
   if (a === 'admin') {
     if (!sesi.token) { setHash('login'); return; }
-    const fn = adminRute[b] || adminRute.dashboard;
-    return renderShell(adminRute[b] ? b : 'dashboard', seq, fn, c);
+    const fn = ambilAdminRute(b) || viewDashboard;
+    return renderShell(ambilAdminRute(b) ? b : 'dashboard', seq, fn, c);
   }
   const fnPublik = (publikRute[a] || publikRute[''])();
   return fnPublik(seq);
