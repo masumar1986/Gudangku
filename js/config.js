@@ -13,6 +13,4 @@ const VIDEO_URL = '';
 
 // Testimoni pengguna pertama. Isi dengan data asli. Kosong = bagian disembunyikan.
 // Contoh: { nama: 'Budi', usaha: 'Toko Material Jaya', isi: 'Stok jadi rapi.' }
-const TESTIMONI = ["Sejak memakai aplikasi ini, stok barang di gudang jauh lebih terkontrol dan tidak ada lagi kejadian barang habis tanpa ketahuan. Proses stock opname yang dulunya makan waktu seharian sekarang selesai hanya dalam beberapa jam. Sangat membantu untuk efisiensi biaya operasional bisnis saya."
-
-— Budi Santoso, Pemilik Toko Grosir];
+const TESTIMONI = [];
