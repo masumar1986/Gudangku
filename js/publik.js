@@ -66,12 +66,15 @@ function viewLanding(seq) {
             <li>Data tersimpan di Google Sheets dan Drive Anda</li>
           </ul>
         </div>
-        <aside class="hero-card" aria-label="Akses demo">
-          <p class="eyebrow-light">Akses demo publik</p>
-          <h2>Coba tanpa daftar</h2>
-          <p>Data contoh sudah disiapkan. Perubahan tidak memengaruhi data usaha siapa pun.</p>
-          <a class="btn btn-light btn-block" href="#/demo">Buka Demo</a>
-        </aside>
+        <div class="hero-media">
+          <img src="img/hero-gudang.webp" alt="Interior gudang modern dengan rak tinggi berisi kardus" width="1376" height="768" fetchpriority="high">
+          <aside class="hero-card" aria-label="Akses demo">
+            <p class="eyebrow-light">Akses demo publik</p>
+            <h2>Coba tanpa daftar</h2>
+            <p>Data contoh sudah disiapkan. Perubahan tidak memengaruhi data usaha siapa pun.</p>
+            <a class="btn btn-light btn-block" href="#/demo">Buka Demo</a>
+          </aside>
+        </div>
       </div>
     </section>
 
@@ -101,10 +104,9 @@ function viewLanding(seq) {
       <div class="wrap">
         <h2 class="center">Tampilan aplikasi</h2>
         <p class="sub center muted">Klik gambar untuk memperbesar, atau coba langsung di mode demo.</p>
-        <div class="shots">
-          <figure><img src="img/screenshot-1.png" alt="Dasbor administrasi gudang" width="1280" height="800" loading="lazy"><figcaption>Dasbor &amp; grafik</figcaption></figure>
-          <figure><img src="img/screenshot-2.png" alt="Transaksi barang masuk dan keluar" width="1280" height="800" loading="lazy"><figcaption>Transaksi barang</figcaption></figure>
-          <figure><img src="img/screenshot-3.png" alt="Data master barang" width="1280" height="800" loading="lazy"><figcaption>Data master</figcaption></figure>
+        <div class="shots shots-2">
+          <figure><img src="img/mockup-dasbor.webp" alt="Ilustrasi dasbor administrasi gudang dengan grafik barang masuk dan keluar" width="1376" height="768" loading="lazy"><figcaption>Dasbor &amp; grafik arus barang</figcaption></figure>
+          <figure><img src="img/mockup-tabel.webp" alt="Ilustrasi tabel inventaris dengan status stok aman dan stok menipis" width="1376" height="768" loading="lazy"><figcaption>Data barang &amp; status stok</figcaption></figure>
         </div>
       </div>
     </section>
@@ -129,6 +131,20 @@ function viewLanding(seq) {
       <div class="wrap narrow">
         <h2 class="center">Pertanyaan yang sering ditanyakan</h2>
         ${FAQ.map(([q, a]) => `<details class="faq"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}
+      </div>
+    </section>
+
+    <section class="cta-photo" aria-label="Ajakan mencoba">
+      <div class="wrap cta-photo-grid">
+        <div class="cta-photo-text">
+          <h2>Siap merapikan gudang Anda?</h2>
+          <p>Coba demo sekarang, atau isi formulir di bawah untuk konsultasi kebutuhan usaha Anda.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary btn-lg" href="#/demo">Coba Demo</a>
+            <a class="btn btn-outline btn-lg" href="#kontak" data-scroll="kontak">Pesan / Konsultasi</a>
+          </div>
+        </div>
+        <img src="img/cta-pekerja.webp" alt="Dua petugas gudang memeriksa stok dengan clipboard di lorong rak" width="1376" height="768" loading="lazy">
       </div>
     </section>
 
