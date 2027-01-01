@@ -33,6 +33,16 @@ const FAQ = [
   ['Bisakah memindahkan data dari Excel?', 'Bisa. Menu Migrasi Data membaca file CSV, memeriksa kesalahan dan data ganda, lalu menampilkan pratinjau sebelum data ditulis.']
 ];
 
+// Galeri "Tampilan aplikasi": [nama file di folder img/, keterangan]
+const TAMPILAN = [
+  ['Screenshot 1 (Dashboard).png', 'Dasbor & grafik'],
+  ['Screenshot 2.png', 'Data master barang'],
+  ['Screenshot 3.png', 'Transaksi barang'],
+  ['Screenshot 4.png', 'Laporan persediaan'],
+  ['Screenshot 5.png', 'Pengaturan'],
+  ['Screenshot 6.png', 'Migrasi data']
+];
+
 function viewLanding(seq) {
   const wa = 'https://wa.me/' + WA_NUMBER;
   tulisApp(seq, `
@@ -105,8 +115,12 @@ function viewLanding(seq) {
         <h2 class="center">Tampilan aplikasi</h2>
         <p class="sub center muted">Klik gambar untuk memperbesar, atau coba langsung di mode demo.</p>
         <div class="shots shots-2">
-          <figure><img src="img/mockup-dasbor.webp" alt="Ilustrasi dasbor administrasi gudang dengan grafik barang masuk dan keluar" width="1376" height="768" loading="lazy"><figcaption>Dasbor &amp; grafik arus barang</figcaption></figure>
-          <figure><img src="img/mockup-tabel.webp" alt="Ilustrasi tabel inventaris dengan status stok aman dan stok menipis" width="1376" height="768" loading="lazy"><figcaption>Data barang &amp; status stok</figcaption></figure>
+          ${TAMPILAN.map(([file, judul]) => `<figure>
+            <a href="img/${encodeURIComponent(file)}" target="_blank" rel="noopener" aria-label="Perbesar: ${esc(judul)}">
+              <img src="img/${encodeURIComponent(file)}" alt="Tampilan ${esc(judul)} aplikasi GudangKu" width="1918" height="879" style="aspect-ratio:auto;height:auto" loading="lazy">
+            </a>
+            <figcaption>${esc(judul)}</figcaption>
+          </figure>`).join('')}
         </div>
       </div>
     </section>
